@@ -1,5 +1,11 @@
 # StarkPDF
 
+[![Build APK](https://github.com/dstark0011/StarkPDF/actions/workflows/build.yml/badge.svg)](https://github.com/dstark0011/StarkPDF/actions/workflows/build.yml)
+
+## ⬇️ [Download StarkPDF.apk (latest build)](https://github.com/dstark0011/StarkPDF/releases/download/latest/StarkPDF.apk)
+
+The link above always points to the newest build of `main`. Open it on your Android phone, then tap the downloaded file to install.
+
 A fast, no-fuss PDF viewer for Android.
 
 StarkPDF opens PDFs quickly, scrolls smoothly, and stays out of your way. No ads, no accounts, no network access, and no heavy native libraries: it renders with Android's built-in PDF engine, so the APK is small and starts fast.
@@ -44,10 +50,17 @@ StarkPDF opens PDFs quickly, scrolls smoothly, and stays out of your way. No ads
 ## Install
 
 ### Download the APK
-1. Open the [Actions tab](../../actions/workflows/build.yml), pick the latest green run, and download the **StarkPDF-apk** artifact. Tagged versions are also attached to [Releases](../../releases).
-2. Copy `StarkPDF.apk` to your phone and open it. Android will ask you to allow installs from that source the first time.
+| Build | Link |
+|---|---|
+| Latest (release build, recommended) | [StarkPDF.apk](https://github.com/dstark0011/StarkPDF/releases/download/latest/StarkPDF.apk) |
+| Latest (debug build) | [StarkPDF-debug.apk](https://github.com/dstark0011/StarkPDF/releases/download/latest/StarkPDF-debug.apk) |
+| Versioned releases | [Releases page](https://github.com/dstark0011/StarkPDF/releases) |
+| Every CI run | [Actions](https://github.com/dstark0011/StarkPDF/actions/workflows/build.yml) → pick a run → **StarkPDF-apk** artifact (needs a GitHub login) |
 
-`StarkPDF.apk` is the optimized release build. `StarkPDF-debug.apk` installs side by side (package `com.starkpdf.viewer.debug`) and is useful for troubleshooting.
+1. Open the download link on your phone (or copy the APK to it).
+2. Tap the file to install. Android will ask you to allow installs from your browser or file manager the first time.
+
+The `latest` links are refreshed automatically every time `main` builds successfully. `StarkPDF.apk` is the optimized release build. `StarkPDF-debug.apk` installs side by side (package `com.starkpdf.viewer.debug`) and is useful for troubleshooting.
 
 > CI signs release builds with a throwaway debug key unless you configure your own key (see [Signing](#signing-a-release-build)). Android won't install an update signed with a different key, so if an update refuses to install, uninstall the old version first.
 
@@ -130,7 +143,7 @@ Without `keystore.properties`, `assembleRelease` signs with the local debug key 
 
 ## Continuous integration
 
-`.github/workflows/build.yml` builds the debug and release APKs on every push and pull request and uploads them as the **StarkPDF-apk** artifact. Pushing a tag such as `v1.0.1` also creates a GitHub release with the APKs attached:
+`.github/workflows/build.yml` builds the debug and release APKs on every push and pull request and uploads them as the **StarkPDF-apk** artifact. Each successful build of `main` also replaces the rolling `latest` release, which is what the download links at the top of this README point to. Pushing a tag such as `v1.0.1` also creates a GitHub release with the APKs attached:
 
 ```bash
 git tag v1.0.1 && git push origin v1.0.1
