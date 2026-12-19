@@ -51,6 +51,10 @@ import androidx.compose.ui.unit.dp
 import com.starkpdf.viewer.pdf.PageSize
 import com.starkpdf.viewer.pdf.PdfDoc
 import com.starkpdf.viewer.pdf.SearchHit
+import com.starkpdf.viewer.sign.Stamp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -187,6 +191,27 @@ class PdfViewState(val listState: LazyListState) {
         return items.lastOrNull { it.offset <= mid }?.index ?: items.first().index
     }
 
+    /**
+     * Converts a rectangle on screen into a [Stamp] on the page under its centre,
+     * as fractions of that page. Returns null if no page is under it.
+     */
+    fun stampFor(rect: Rect, sizes: List<PageSize>): Stamp? {
+        val items = listState.layoutInfo.visibleItemsInfo
+        if (items.isEmpty()) return null
+        val cy = rect.center.y
+        val item = items.firstOrNull { cy >= it.offset && cy < it.offset + it.size }
+            ?: items.minBy { abs(it.offset + it.size / 2f - cy) }
+        val size = sizes[item.index]
+        val pageW = viewportWidth * zoom
+        val pageH = pageW * size.height / size.width
+        val left = panX.coerceIn(minPan(), 0f)
+        val w = (rect.width / pageW).coerceIn(0.01f, 1f)
+        val h = (rect.height / pageH).coerceIn(0.01f, 1f)
+        val x = ((rect.left - left) / pageW).coerceIn(0f, 1f - w)
+        val y = ((rect.top - item.offset) / pageH).coerceIn(0f, 1f - h)
+        return Stamp(item.index, x, y, w, h)
+    }
+
     /** 0..1 scroll position through the document, for the fast scroller. */
     fun scrollFraction(pageCount: Int): Float {
         if (pageCount <= 1) return 0f
@@ -219,12 +244,15 @@ fun PdfPages(
     backgroundColor: Color,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    stamps: List<Stamp> = emptyList(),
+    signature: ImageBitmap? = null,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { 6.dp.toPx() }
     val decay = rememberSplineBasedDecay<Float>()
     val scope = rememberCoroutineScope()
     val hitsByPage = remember(hits) { hits.groupBy { it.page } }
+    val stampsByPage = remember(stamps.toList()) { stamps.groupBy { it.page } }
 
     BoxWithConstraints(
         modifier
@@ -260,6 +288,8 @@ fun PdfPages(
                         nightMode = nightMode,
                         hits = hitsByPage[index],
                         activeHit = activeHit?.takeIf { it.page == index },
+                        stamps = stampsByPage[index],
+                        signature = signature,
                     )
                 }
             }
@@ -294,6 +324,8 @@ private fun PdfPageImage(
     nightMode: Boolean,
     hits: List<SearchHit>?,
     activeHit: SearchHit?,
+    stamps: List<Stamp>?,
+    signature: ImageBitmap?,
 ) {
     var bitmap by remember(doc, index) { mutableStateOf(doc.peek(index)) }
     LaunchedEffect(doc, index, renderWidth) {
@@ -317,6 +349,15 @@ private fun PdfPageImage(
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 colorFilter = if (nightMode) InvertFilter else null,
             )
+        }
+        if (stamps != null && signature != null) {
+            for (st in stamps) {
+                drawImage(
+                    image = signature,
+                    dstOffset = IntOffset((st.x * size.width).roundToInt(), (st.y * size.height).roundToInt()),
+                    dstSize = IntSize((st.width * size.width).roundToInt(), (st.height * size.height).roundToInt()),
+                )
+            }
         }
         if (hits != null) {
             val s = size.width / pageSize.width

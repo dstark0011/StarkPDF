@@ -15,6 +15,11 @@ import com.starkpdf.viewer.data.RecentsRepository
 import com.starkpdf.viewer.pdf.PasswordRequiredException
 import com.starkpdf.viewer.pdf.PdfDoc
 import com.starkpdf.viewer.pdf.SearchHit
+import com.starkpdf.viewer.sign.PdfSigner
+import com.starkpdf.viewer.sign.Stamp
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.mutableStateListOf
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +54,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     val activeHit: SearchHit? get() = searchResults.getOrNull(searchIndex)
 
+    // Signing state
+    var signature by mutableStateOf<Bitmap?>(null)
+        private set
+    val stamps = mutableStateListOf<Stamp>()
+    private var docPassword: String? = null
+    private val signatureFile get() = File(app.filesDir, "signature.png")
+
     private var openJob: Job? = null
     private var searchJob: Job? = null
 
@@ -64,6 +76,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val newDoc = PdfDoc.open(app, uri, password)
                 clearSearch()
+                stamps.clear()
+                docPassword = password
                 doc?.close()
                 val key = uri.toString()
                 val previous = recents.get(key)
@@ -115,6 +129,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun closeDoc() {
+        stamps.clear()
         searchJob?.cancel()
         clearSearch()
         doc?.close()
@@ -164,6 +179,57 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         searchResults = emptyList()
         searchIndex = -1
         searching = false
+    }
+
+    /** The signature saved from last time, if any. */
+    suspend fun loadSavedSignature(): Bitmap? = withContext(Dispatchers.IO) {
+        signatureFile.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    }
+
+    fun useSignature(bitmap: Bitmap, isNew: Boolean) {
+        signature = bitmap
+        if (isNew) viewModelScope.launch(Dispatchers.IO) {
+            runCatching { signatureFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+    }
+
+    fun addStamp(stamp: Stamp) {
+        stamps += stamp
+    }
+
+    fun undoStamp() {
+        if (stamps.isNotEmpty()) stamps.removeAt(stamps.lastIndex)
+    }
+
+    fun discardStamps() = stamps.clear()
+
+    /** Suggested file name for the signed copy. */
+    fun signedFileName(): String {
+        val name = doc?.name ?: "Document.pdf"
+        return name.removeSuffix(".pdf").removeSuffix(".PDF") + " (signed).pdf"
+    }
+
+    /** Writes the signed copy to [destination] and opens it. */
+    fun saveSigned(destination: Uri) {
+        val d = doc ?: return
+        val sig = signature ?: return
+        val placed = stamps.toList()
+        if (placed.isEmpty()) return
+        viewModelScope.launch {
+            loading = true
+            try {
+                PdfSigner.writeSignedCopy(app, d.uri, destination, sig, placed, docPassword)
+                stamps.clear()
+                message = "Signed copy saved"
+                open(destination, persist = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "Couldn't save the signed copy: ${e.message ?: "unknown error"}"
+            } finally {
+                loading = false
+            }
+        }
     }
 
     override fun onCleared() {

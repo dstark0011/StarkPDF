@@ -22,6 +22,13 @@ StarkPDF opens PDFs quickly, scrolls smoothly, and stays out of your way. No ads
 - Night mode that inverts page colors for reading in the dark (remembered between sessions)
 - Screen stays on while a document is open
 
+**Signing**
+- Tap ✏️ (or ⋮ → **Sign…**) to draw your signature with your finger
+- Drag it into place and pull the corner dot to resize; add it to as many pages as you need
+- **Save copy** writes a new, signed PDF and opens it. The original file is never changed
+- Your signature is remembered, so signing the next document takes two taps
+- The page's text and quality are kept; the signature is added on top as a transparent image
+
 **Finding things**
 - Full-text search with highlighted matches and next/previous navigation (see [Requirements](#requirements))
 
@@ -89,6 +96,7 @@ Or open the folder in Android Studio and press **Run**.
 | Skim a long document | Scroll a little, then drag the bar that appears on the right edge |
 | Search | Tap 🔍, type, press Search; use ▲ ▼ to move between matches |
 | Read full screen | Tap the page once; tap again to bring the toolbar back |
+| Sign | Tap ✏️, draw (or reuse) your signature, tap **Use**, drag it into place, tap **Place here**, then **Save copy** |
 | Night mode | ⋮ → **Night mode** |
 | Share or print | ⋮ → **Share** / **Print** |
 | Remove from Recent | Tap ✕ on the item, or ⋮ → **Clear recent files** on the home screen |
@@ -103,6 +111,10 @@ app/src/main/java/com/starkpdf/viewer/
 ├── MainViewModel.kt         App state: open document, recents, search, night mode
 ├── pdf/PdfDoc.kt            PdfRenderer wrapper: open, render pages, search, bitmap cache
 ├── data/RecentsRepository.kt  Recent files, last page and settings (SharedPreferences + JSON)
+├── sign/
+│   ├── SignaturePad.kt      Draw / reuse a signature
+│   ├── SignaturePlacer.kt   Drag-and-resize overlay for placing it on a page
+│   └── PdfSigner.kt         Writes the signed copy with PdfBox-Android
 └── ui/
     ├── HomeScreen.kt        Recent files list and empty state
     ├── ViewerScreen.kt      Toolbar, search bar, page counter, fast scroller, go-to dialog
@@ -112,7 +124,7 @@ app/src/main/java/com/starkpdf/viewer/
 ```
 
 ### Why it's fast
-- **Built-in renderer.** Pages are drawn by Android's `PdfRenderer`, so there's no bundled PDF engine to load. Release builds are shrunk with R8.
+- **Built-in renderer.** Pages are drawn by Android's `PdfRenderer`, so there's no bundled PDF engine to load for viewing. [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) is only used when you save a signed copy. Release builds are shrunk with R8.
 - **Only visible pages are rendered.** Pages live in a `LazyColumn`, so a 1,000-page file costs about the same as a 10-page one. Page sizes are read once when the file opens so the scroll bar and page jumps are exact.
 - **One render thread, cancellable work.** `PdfRenderer` isn't thread safe, so all rendering runs on a single dedicated thread. If you fling past a page before it renders, its job is cancelled instead of queuing up.
 - **Memory-aware caching.** Rendered pages sit in an LRU cache sized to a quarter of the app's heap. While a sharper version renders after zooming, the previous bitmap is stretched so you never see a blank page.
@@ -120,7 +132,7 @@ app/src/main/java/com/starkpdf/viewer/
 - **Files that can't be read directly** (some cloud and email providers hand out streams) are copied to the app's cache once, then opened normally.
 
 ### Privacy
-StarkPDF requests no permissions. It has no internet access, analytics or ads. It can only read files you choose or send to it. Recent files are stored on the device only, and removing one also releases StarkPDF's access to it.
+StarkPDF requests no permissions. It has no internet access, analytics or ads. It can only read files you choose or send to it. Recent files and your saved signature are stored on the device only, and removing one also releases StarkPDF's access to it.
 
 ## Signing a release build
 
@@ -151,7 +163,9 @@ git tag v1.0.1 && git push origin v1.0.1
 
 ## Known limitations
 - Text selection and copying aren't supported yet.
-- Forms, annotations and editing aren't supported; StarkPDF is a viewer.
+- Signatures are visual (an image of your handwritten signature), not cryptographic digital signatures with a certificate.
+- Signing password-protected PDFs isn't supported yet.
+- Forms, annotations and other editing aren't supported.
 - Search and password-protected files depend on the device's PdfRenderer version (see [Requirements](#requirements)).
 - At very high zoom on large pages, rendering is capped at about 12 megapixels per page, so text can look slightly soft past roughly 4× zoom.
 

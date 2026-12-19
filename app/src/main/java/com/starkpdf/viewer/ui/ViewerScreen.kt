@@ -85,6 +85,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.starkpdf.viewer.MainViewModel
 import com.starkpdf.viewer.pdf.PdfDoc
 import com.starkpdf.viewer.pdf.PdfSupport
+import com.starkpdf.viewer.sign.SignatureDialog
+import com.starkpdf.viewer.sign.SignaturePlacer
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -101,6 +111,20 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
     var chromeVisible by remember { mutableStateOf(true) }
     var searchOpen by remember { mutableStateOf(false) }
     var showGoTo by remember { mutableStateOf(false) }
+    var showPad by remember { mutableStateOf(false) }
+    var savedSignature by remember { mutableStateOf<Bitmap?>(null) }
+    var placing by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val signatureImage = remember(vm.signature) { vm.signature?.asImageBitmap() }
+    val saveSigned = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri -> if (uri != null) vm.saveSigned(uri) }
+    val startSigning: () -> Unit = {
+        scope.launch {
+            savedSignature = vm.loadSavedSignature()
+            showPad = true
+        }
+    }
     val currentPage by remember(state) { derivedStateOf { state.currentPage() } }
 
     // Remember the reading position.
@@ -120,7 +144,11 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
     SystemBars(visible = chromeVisible || searchOpen)
 
     BackHandler {
-        if (searchOpen) {
+        if (placing) {
+            placing = false
+        } else if (vm.stamps.isNotEmpty()) {
+            confirmDiscard = true
+        } else if (searchOpen) {
             searchOpen = false
             vm.clearSearch()
         } else {
@@ -138,6 +166,8 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
             activeHit = activeHit,
             backgroundColor = if (dark) Color(0xFF202020) else Color(0xFFE4E4E4),
             onTap = { chromeVisible = !chromeVisible },
+            stamps = vm.stamps,
+            signature = signatureImage,
         )
 
         FastScroller(
@@ -168,11 +198,14 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
                         Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     navigationIcon = {
-                        IconButton(onClick = { vm.closeDoc() }) {
+                        IconButton(onClick = { if (vm.stamps.isNotEmpty()) confirmDiscard = true else vm.closeDoc() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
+                        IconButton(onClick = startSigning) {
+                            Icon(Icons.Default.Create, contentDescription = "Sign")
+                        }
                         IconButton(onClick = {
                             if (PdfSupport.modern) {
                                 searchOpen = true
@@ -190,6 +223,10 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More options")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Sign…") },
+                                onClick = { menuOpen = false; startSigning() },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Go to page…") },
                                 onClick = { menuOpen = false; showGoTo = true },
@@ -228,7 +265,7 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
         }
 
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = chromeVisible && vm.stamps.isEmpty() && !placing,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -251,6 +288,59 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
         }
     }
 
+    if (vm.stamps.isNotEmpty() && !placing) {
+        Box(Modifier.fillMaxSize()) {
+            SigningBar(
+                count = vm.stamps.size,
+                onUndo = { vm.undoStamp() },
+                onAdd = { placing = true },
+                onSave = { saveSigned.launch(vm.signedFileName()) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+
+    if (placing && signatureImage != null) {
+        SignaturePlacer(
+            signature = signatureImage,
+            onCancel = { placing = false },
+            onPlace = { rect ->
+                val stamp = state.stampFor(rect, doc.pageSizes)
+                if (stamp != null) vm.addStamp(stamp)
+                placing = false
+            },
+        )
+    }
+
+    if (showPad) {
+        SignatureDialog(
+            saved = savedSignature,
+            onDismiss = { showPad = false },
+            onUse = { bitmap, isNew ->
+                showPad = false
+                vm.useSignature(bitmap, isNew)
+                placing = true
+            },
+        )
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard signatures?") },
+            text = { Text("You've placed signatures that haven't been saved yet.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; vm.discardStamps() }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmDiscard = false
+                    saveSigned.launch(vm.signedFileName())
+                }) { Text("Save copy") }
+            },
+        )
+    }
+
     if (showGoTo) {
         GoToPageDialog(
             pageCount = doc.pageCount,
@@ -261,6 +351,50 @@ fun ViewerScreen(vm: MainViewModel, doc: PdfDoc, onOpenAnother: () -> Unit) {
                 scope.launch { state.goToPage(page - 1) }
             },
         )
+    }
+}
+
+@Composable
+private fun SigningBar(
+    count: Int,
+    onUndo: () -> Unit,
+    onAdd: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Text(
+                if (count == 1) "1 signature placed" else "$count signatures placed",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                "Save creates a signed copy. Your original file isn't changed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                TextButton(onClick = onUndo) { Text("Undo") }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = onAdd) { Text("Add another") }
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Button(onClick = onSave) { Text("Save copy") }
+            }
+        }
     }
 }
 
