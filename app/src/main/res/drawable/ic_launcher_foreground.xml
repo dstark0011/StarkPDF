@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A white document with a folded corner and three text lines. 108dp canvas, art inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,28 L62,28 L74,40 L74,78 Q74,80 72,80 L38,80 Q36,80 36,78 L36,30 Q36,28 38,28 Z" />
+    <path
+        android:fillColor="#FFCCBC"
+        android:pathData="M62,28 L74,40 L64,40 Q62,40 62,38 Z" />
+    <path
+        android:fillColor="#D84315"
+        android:pathData="M43,50 L67,50 L67,54 L43,54 Z M43,59 L67,59 L67,63 L43,63 Z M43,68 L58,68 L58,72 L43,72 Z" />
+</vector>
