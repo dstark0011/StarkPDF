@@ -69,7 +69,7 @@ StarkPDF opens PDFs quickly, scrolls smoothly, and stays out of your way. No ads
 
 The `latest` links are refreshed automatically every time `main` builds successfully. `StarkPDF.apk` is the optimized release build. `StarkPDF-debug.apk` installs side by side (package `com.starkpdf.viewer.debug`) and is useful for troubleshooting.
 
-> CI signs release builds with a throwaway debug key unless you configure your own key (see [Signing](#signing-a-release-build)). Android won't install an update signed with a different key, so if an update refuses to install, uninstall the old version first.
+> Updates install over the previous version as long as every build is signed with the same key, which CI does once the signing secrets are set (see [Signing](#signing-a-release-build)). If Android says **App not installed**, the installed copy was signed with a different key: uninstall it once, then install the new APK.
 
 ### Build it yourself
 You need JDK 17 and the Android SDK (Android Studio installs both).
@@ -136,6 +136,19 @@ StarkPDF requests no permissions. It has no internet access, analytics or ads. I
 
 ## Signing a release build
 
+### In GitHub Actions (recommended)
+Add these four repository secrets under **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `SIGNING_KEYSTORE_BASE64` | The keystore file, base64-encoded (`base64 -w0 release.jks`) |
+| `SIGNING_STORE_PASSWORD` | Keystore password |
+| `SIGNING_KEY_ALIAS` | Key alias |
+| `SIGNING_KEY_PASSWORD` | Key password |
+
+Every CI build is then signed with the same key, and each build's version code is the CI run number, so new APKs install as normal updates. Keep a backup of the keystore: if it's lost, future builds can't update installed copies.
+
+### Locally
 To sign with your own key, create `keystore.properties` in the project root (it's git-ignored):
 
 ```properties
